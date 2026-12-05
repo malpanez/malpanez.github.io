@@ -27,9 +27,6 @@
         "total-blocking-time": ["warn", {"maxNumericValue": 600, "aggregationMethod": "median"}],
         "speed-index": ["warn", {"maxNumericValue": 4500, "aggregationMethod": "median"}]
       }
-    },
-    "upload": {
-      "target": "temporary-public-storage"
     }
   }
 }
