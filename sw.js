@@ -4,7 +4,9 @@
  * Optimized for performance and offline capabilities
  */
 
-const CACHE_VERSION = 'v3.1.0';
+// Placeholder: scripts/build.js replaces this line with a hash of the precached
+// content, so every deploy gets a fresh cache and activate drops the previous one.
+const CACHE_VERSION = 'dev';
 const CACHE_NAME = `homelabforge-${CACHE_VERSION}`;
 
 // Assets to cache on install - keep minimal for fast SW install
@@ -24,17 +26,17 @@ const STATIC_ASSETS = [
 ];
 
 // Cache strategies by file extension.
-// CSS/JS use stale-while-revalidate: served instantly from cache, refreshed in the
-// background, so a deploy lands on the next visit even though filenames are not
-// content-hashed (see follow-up: build-time fingerprinting).
+// The build content-hashes CSS/JS filenames, so a cached copy never goes stale:
+// a changed file gets a new URL. They are cache-first like fonts and images.
 const CACHE_STRATEGIES = {
-    staleWhileRevalidate: ['css', 'js'],
-    cacheFirst: ['woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'],
+    cacheFirst: ['css', 'js', 'woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'],
     networkFirst: ['html']
 };
 
 /**
- * Install Event - Cache static assets
+ * Install Event - Cache static assets.
+ * A failed precache rejects waitUntil, so the install fails and the browser
+ * retries on the next navigation instead of activating with an empty cache.
  */
 globalThis.addEventListener('install', (event) => {
     console.log('[SW] Installing service worker...');
@@ -46,9 +48,6 @@ globalThis.addEventListener('install', (event) => {
                 return cache.addAll(STATIC_ASSETS);
             })
             .then(() => globalThis.skipWaiting()) // Activate immediately
-            .catch((error) => {
-                console.error('[SW] Failed to cache static assets:', error);
-            })
     );
 });
 
@@ -81,8 +80,9 @@ globalThis.addEventListener('fetch', (event) => {
     const { request } = event;
     const url = new URL(request.url);
 
-    // Skip cross-origin and non-GET requests
-    if (url.origin !== location.origin || request.method !== 'GET') {
+    // Skip cross-origin and non-GET requests. Unbuilt source (`npm start`) has
+    // unhashed CSS/JS, which cache-first would serve stale, so it is not cached.
+    if (url.origin !== location.origin || request.method !== 'GET' || CACHE_VERSION === 'dev') {
         return;
     }
 
@@ -95,9 +95,9 @@ globalThis.addEventListener('fetch', (event) => {
 
     const fileExtension = url.pathname.split('.').pop();
 
-    if (CACHE_STRATEGIES.staleWhileRevalidate.includes(fileExtension)) {
-        event.respondWith(staleWhileRevalidateStrategy(event));
-    } else if (CACHE_STRATEGIES.cacheFirst.includes(fileExtension)) {
+    // Only the build's own assets are content-hashed; anything else (e.g. scripts
+    // Cloudflare injects under /cdn-cgi/) must not be frozen by cache-first.
+    if (url.pathname.startsWith('/assets/') && CACHE_STRATEGIES.cacheFirst.includes(fileExtension)) {
         event.respondWith(cacheFirstStrategy(event));
     } else if (CACHE_STRATEGIES.networkFirst.includes(fileExtension)) {
         event.respondWith(networkFirstStrategy(event));
@@ -118,34 +118,8 @@ function storeInCache(event, cache, response) {
 }
 
 /**
- * Stale-While-Revalidate - return cache immediately, refresh in background.
- * Best for: CSS/JS that are not content-hashed.
- */
-async function staleWhileRevalidateStrategy(event) {
-    const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(event.request);
-
-    const fetchPromise = fetch(event.request)
-        .then((response) => {
-            if (response?.status === 200) {
-                storeInCache(event, cache, response);
-            }
-            return response;
-        })
-        .catch(() => cached);
-
-    if (cached) {
-        // Keep the SW alive long enough to finish the background refresh.
-        event.waitUntil(fetchPromise);
-        return cached;
-    }
-
-    return (await fetchPromise) || offlineResponse('text/plain');
-}
-
-/**
  * Cache First Strategy - Try cache, fallback to network.
- * Best for: images and fonts.
+ * Best for: content-hashed CSS/JS, images and fonts.
  */
 async function cacheFirstStrategy(event) {
     const { request } = event;
@@ -164,8 +138,7 @@ async function cacheFirstStrategy(event) {
         return response;
     } catch (error) {
         console.error('[SW] Cache-first strategy failed:', error);
-        const offlinePage = await cache.match('/offline.html');
-        return offlinePage || offlineResponse('text/plain');
+        return offlineResponse('text/plain');
     }
 }
 

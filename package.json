@@ -8,7 +8,7 @@
   "scripts": {
     "clean": "rm -rf dist",
     "build": "node scripts/build.js",
-    "lint": "npm-run-all --parallel lint:*",
+    "lint": "npm run lint:html && npm run lint:css && npm run lint:js",
     "lint:html": "html-validate .",
     "lint:css": "stylelint 'assets/css/**/*.css'",
     "lint:js": "eslint .",
@@ -20,19 +20,17 @@
     "not dead"
   ],
   "devDependencies": {
-    "autoprefixer": "^10.4.19",
+    "autoprefixer": "^10.7.0",
     "clean-css": "^5.3.3",
-    "eslint": "^9.6.0",
-    "fs-extra": "^11.2.0",
-    "glob": "^10.4.1",
+    "esbuild": "0.28.2",
+    "eslint": "^10.15.0",
+    "fs-extra": "^11.4.1",
+    "glob": "^14.0.6",
     "html-minifier-terser": "^7.2.0",
-    "html-validate": "^8.20.0",
+    "html-validate": "^11.21.1",
     "http-server": "^14.1.1",
-    "npm-run-all": "^4.1.5",
-    "postcss": "^8.4.38",
+    "postcss": "^8.5.33",
     "sharp": "^0.35.5",
-    "stylelint": "^16.6.1",
-    "stylelint-config-standard": "^36.0.1",
-    "terser": "^5.31.1"
+    "stylelint": "^18.1.0"
   }
 }
