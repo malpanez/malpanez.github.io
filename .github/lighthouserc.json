@@ -12,7 +12,8 @@
           "rttMs": 40,
           "throughputKbps": 10240,
           "cpuSlowdownMultiplier": 1
-        }
+        },
+        "blockedUrlPatterns": ["https://api.github.com/*"]
       }
     },
     "assert": {
@@ -25,7 +26,9 @@
         "largest-contentful-paint": ["warn", {"maxNumericValue": 3500, "aggregationMethod": "median"}],
         "cumulative-layout-shift": ["warn", {"maxNumericValue": 0.1, "aggregationMethod": "median"}],
         "total-blocking-time": ["warn", {"maxNumericValue": 600, "aggregationMethod": "median"}],
-        "speed-index": ["warn", {"maxNumericValue": 4500, "aggregationMethod": "median"}]
+        "speed-index": ["warn", {"maxNumericValue": 4500, "aggregationMethod": "median"}],
+        "errors-in-console": ["error", {"maxLength": 0, "aggregationMethod": "pessimistic"}],
+        "inspector-issues": ["error", {"maxLength": 0, "aggregationMethod": "pessimistic"}]
       }
     }
   }

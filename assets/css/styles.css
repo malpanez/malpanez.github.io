@@ -1150,39 +1150,39 @@ a:hover > .ico--left {
     }
 
     .dot--pulse::after {
-        animation: pulse 2.6s var(--ease) 1.5s infinite;
+        animation: pulse 2.6s var(--ease) 1.5s 1;
     }
 
     .traces__signals path {
-        animation: signal 7s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+        animation: signal 2.4s cubic-bezier(0.5, 0, 0.3, 1) 1;
     }
 
     .traces__signals path:nth-child(2) {
-        animation-delay: 1.3s;
+        animation-delay: 0.5s;
     }
 
     .traces__signals path:nth-child(3) {
-        animation-delay: 2.9s;
+        animation-delay: 1s;
     }
 
     .traces__signals path:nth-child(4) {
-        animation-delay: 4.1s;
+        animation-delay: 1.6s;
     }
 
     .traces__signals path:nth-child(5) {
-        animation-delay: 5.2s;
+        animation-delay: 2.4s;
     }
 
     .traces__sparks path {
-        animation: spark 3.6s ease-in-out infinite;
+        animation: spark 2.4s ease-in-out both 1;
     }
 
     .traces__sparks path:nth-child(2) {
-        animation-delay: 1.2s;
+        animation-delay: 0.8s;
     }
 
     .traces__sparks path:nth-child(3) {
-        animation-delay: 2.1s;
+        animation-delay: 1.6s;
     }
 
     @supports (animation-timeline: view()) {

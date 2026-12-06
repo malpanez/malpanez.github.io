@@ -1,0 +1,1 @@
+default-src 'self'; script-src 'self' https://tally.so; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://tally.so https://api.github.com; frame-src https://tally.so; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://tally.so; object-src 'none'; upgrade-insecure-requests

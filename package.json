@@ -30,7 +30,6 @@
     "html-validate": "^11.21.1",
     "http-server": "^14.1.1",
     "postcss": "^8.5.33",
-    "sharp": "^0.35.5",
     "stylelint": "^18.1.0"
   }
 }

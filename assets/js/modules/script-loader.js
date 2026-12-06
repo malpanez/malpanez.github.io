@@ -13,6 +13,7 @@ export function loadTallyEmbed() {
 
     const loadEmbed = () => {
         iframe.addEventListener('load', () => {
+            iframe.removeAttribute('tabindex');
             iframe.parentElement.dataset.loaded = 'true';
         }, { once: true });
 
