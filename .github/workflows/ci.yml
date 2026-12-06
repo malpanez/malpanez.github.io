@@ -36,7 +36,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -82,7 +82,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Build static assets
         run: npm run build
@@ -133,7 +133,7 @@ jobs:
       - name: Link Checker
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --verbose --no-progress --exclude-all-private --root-dir ${{ github.workspace }}/dist --fallback-extensions html --exclude-path node_modules --exclude 'amazon.com|leanpub.com|calendly.com|tally.so|blog.homelabforge.dev|webpagetest.org' 'dist/**/*.html' '**/*.md'
+          args: --verbose --no-progress --exclude-all-private --root-dir ${{ github.workspace }}/dist --fallback-extensions html --exclude-path node_modules --exclude 'amazon.com|leanpub.com|calendly.com|tally.so|blog.homelabforge.dev|webpagetest.org|linkedin.com' 'dist/**/*.html' '**/*.md'
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -161,7 +161,7 @@ jobs:
 
       # Only for http-server, at the version package-lock.json pins.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Download site artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

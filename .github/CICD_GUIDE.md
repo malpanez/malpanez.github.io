@@ -50,7 +50,7 @@ The deploy never rebuilds: GitHub Pages receives the same `dist/` that `links` a
 Run locally:
 
 ```bash
-npm ci
+npm ci --ignore-scripts
 uvx pre-commit install
 uvx pre-commit run --all-files
 uvx pre-commit run --hook-stage manual gitleaks-history --all-files
