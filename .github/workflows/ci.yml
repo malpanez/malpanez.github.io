@@ -276,7 +276,10 @@ jobs:
   # Deploys the artifact the checks above tested; nothing is rebuilt here.
   deploy:
     name: Deploy to GitHub Pages
-    runs-on: ubuntu-slim
+    # ubuntu-latest, not ubuntu-slim: on slim, Pages accepted the deployment and then
+    # failed it ("Deployment failed, try again later") three times with a valid artifact
+    # (run 47588710935, 2026-12-06); the last good deploy (2026-10-28) ran on ubuntu-latest.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [lint, build, links, lighthouse, security-scan, spell-check]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
