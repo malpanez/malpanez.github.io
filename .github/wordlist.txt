@@ -500,3 +500,12 @@ smartcards
 LTS
 PDFs
 sellable
+grype
+sarif
+gitleaks
+zizmor
+actionlint
+rojopolis
+automerge
+markdownlint
+uvx

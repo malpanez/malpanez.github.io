@@ -2,7 +2,7 @@
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import CleanCSS from 'clean-css';
-import { minify as terserMinify } from 'terser';
+import * as esbuild from 'esbuild';
 import { minify as htmlMinify } from 'html-minifier-terser';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -41,18 +41,23 @@ const HTML_MINIFY_OPTIONS = {
   minifyJS: true,
 };
 
-const JS_MINIFY_OPTIONS = {
-  compress: {
-    drop_console: process.env.NODE_ENV === 'production',
-    drop_debugger: true,
-  },
-  mangle: true,
-  module: true,
-  ecma: 2020,
-  format: {
-    comments: false,
-  },
+// esbuild resolves imports into one scope-isolated IIFE per entry point. Its output
+// is deterministic for identical input, which keeps the content hashes reproducible.
+// console.warn/error stay; log/info/debug calls are dropped as side-effect free.
+const ESBUILD_OPTIONS = {
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: 'es2020',
+  write: false,
+  legalComments: 'none',
+  drop: ['debugger'],
+  pure: ['console.log', 'console.info', 'console.debug'],
+  logLevel: 'silent',
 };
+
+const SW_CACHE_VERSION_RE = /^const CACHE_VERSION = '[^'\n]*';$/m;
+const SW_STATIC_ASSETS_RE = /const STATIC_ASSETS = \[([^\]]*)\]/;
 
 // Glob patterns for raster sources that get re-encoded (optimized + WebP sibling).
 const RASTER_GLOBS = [
@@ -132,71 +137,33 @@ async function processCssFiles() {
   }
 }
 
+async function bundleJs(entry) {
+  const result = await esbuild.build({ ...ESBUILD_OPTIONS, entryPoints: [entry] });
+  if (result.outputFiles.length !== 1) {
+    throw new Error(`esbuild emitted ${result.outputFiles.length} files for ${entry}, expected 1`);
+  }
+  return result.outputFiles[0].text;
+}
+
+// Every top-level assets/js/*.js is an entry point: main.js pulls in modules/ through
+// its imports, standalone files (theme-init.js) bundle to themselves.
 async function bundleAndMinifyJs() {
   console.log('Bundling and minifying JavaScript...');
+  const entries = (await glob('assets/js/*.js', {
+    ignore: [`${DIST_DIR}/**`, '**/*.min.js'],
+  })).sort();
 
-  // Bundle main.js with all its module imports into a single file
-  const mainEntry = 'assets/js/main.js';
-  const modulesDir = 'assets/js/modules';
-  const modules = await glob(`${modulesDir}/*.js`);
-
-  // Read all module files and main entry
-  const moduleContents = {};
-  for (const mod of modules) {
-    const content = await fs.readFile(mod, 'utf-8');
-    const basename = path.basename(mod);
-    moduleContents[`./modules/${basename}`] = content;
-  }
-  const mainContent = await fs.readFile(mainEntry, 'utf-8');
-
-  // Inline all imports: strip import/export statements and concatenate
-  let bundled = '(function(){\n"use strict";\n';
-  for (const [modPath, content] of Object.entries(moduleContents)) {
-    const stripped = content
-      .replace(/^[ \t]*export[ \t]+(class|function|const|let|var)[ \t]/gm, '$1 ')
-      .replace(/^[ \t]*export[ \t]*\{[^}]*\}.*$/gm, '');
-    bundled += `// --- ${modPath} ---\n${stripped}\n`;
-  }
-  // Strip imports from main and add it
-  const mainStripped = mainContent
-    .replace(/^[ \t]*import[ \t].*$/gm, '');
-  bundled += `// --- main ---\n${mainStripped}\n`;
-  bundled += '})();\n';
-
-  const result = await terserMinify(bundled, {
-    ...JS_MINIFY_OPTIONS,
-    module: false,
-  });
-  if (result.error) {
-    throw result.error;
-  }
-
-  const mainHash = contentHash(result.code);
-  const mainRelHashed = `assets/js/main.${mainHash}.js`;
-  const destPath = path.join(DIST_DIR, mainRelHashed);
-  await fs.ensureDir(path.dirname(destPath));
-  await fs.writeFile(destPath, result.code);
-  assetManifest['/assets/js/main.js'] = `/${mainRelHashed}`;
-  console.log(`Successfully bundled and minified JS to ${destPath} (${result.code.length} bytes)`);
-
-  // Also minify standalone JS files (book-page.js, etc.)
-  const standaloneFiles = await glob('assets/js/*.js', {
-    ignore: [`${DIST_DIR}/**`, '**/*.min.js', mainEntry],
-  });
-  for (const file of standaloneFiles) {
+  for (const file of entries) {
     try {
-      const content = await fs.readFile(file, 'utf-8');
-      const minResult = await terserMinify(content, JS_MINIFY_OPTIONS);
-      if (minResult.error) throw minResult.error;
-      const hash = contentHash(minResult.code);
-      const relHashed = file.replace(/\.js$/, `.${hash}.js`);
+      const code = await bundleJs(file);
+      const relHashed = file.replace(/\.js$/, `.${contentHash(code)}.js`);
       const dest = path.join(DIST_DIR, relHashed);
       await fs.ensureDir(path.dirname(dest));
-      await fs.writeFile(dest, minResult.code);
+      await fs.writeFile(dest, code);
       assetManifest[`/${file}`] = `/${relHashed}`;
-      console.log(`Successfully minified ${file} to ${dest}`);
+      console.log(`Successfully bundled ${file} to ${dest} (${code.length} bytes)`);
     } catch (error) {
-      console.error(`Failed to minify ${file}:`, error.message);
+      console.error(`Failed to bundle ${file}:`, error.message);
       throw error;
     }
   }
@@ -256,26 +223,47 @@ async function copyRootFiles() {
   }
 }
 
-async function stampSitemap() {
-  const sitemapPath = path.join(DIST_DIR, 'sitemap.xml');
-  if (!(await fs.pathExists(sitemapPath))) {
-    return;
+function precachePaths(swSource) {
+  const match = SW_STATIC_ASSETS_RE.exec(swSource);
+  if (!match) {
+    throw new Error('sw.js: STATIC_ASSETS array not found');
   }
-  const today = new Date().toISOString().slice(0, 10);
-  const xml = await fs.readFile(sitemapPath, 'utf-8');
-  const stamped = xml.replace(/<lastmod>[^<]*<\/lastmod>/g, `<lastmod>${today}</lastmod>`);
-  await fs.writeFile(sitemapPath, stamped);
-  console.log(`Stamped sitemap.xml <lastmod> with build date ${today}`);
+  return [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+// The cache name is a hash of everything the service worker serves from its
+// precache: the asset manifest, the SW source and the bytes of every precached file.
+// Any content change yields a new cache (activate then deletes the old one); the same
+// input yields the same name, so rebuilding an unchanged tree is a no-op for clients.
+async function cacheVersion(swSource, precached) {
+  const hash = crypto.createHash('sha256');
+  for (const [from, to] of Object.entries(assetManifest).sort(([a], [b]) => a.localeCompare(b))) {
+    hash.update(`${from}=${to}\n`);
+  }
+  hash.update(await fs.readFile('sw.js'));
+  for (const url of [...precached].sort((a, b) => a.localeCompare(b))) {
+    const file = path.join(DIST_DIR, url === '/' ? 'index.html' : url);
+    if (!(await fs.pathExists(file))) {
+      throw new Error(`sw.js precaches ${url} but ${file} does not exist; install would fail`);
+    }
+    hash.update(`\0${url}\0`);
+    hash.update(await fs.readFile(file));
+  }
+  return hash.digest('hex').slice(0, 16);
 }
 
 async function stampServiceWorker() {
   const swPath = path.join(DIST_DIR, 'sw.js');
   if (!(await fs.pathExists(swPath))) {
-    return;
+    throw new Error(`${swPath} not found`);
   }
-  const sw = await fs.readFile(swPath, 'utf-8');
-  await fs.writeFile(swPath, applyManifest(sw));
-  console.log('Rewrote service worker precache paths to content-hashed names.');
+  const sw = applyManifest(await fs.readFile(swPath, 'utf-8'));
+  if (!SW_CACHE_VERSION_RE.test(sw)) {
+    throw new Error("sw.js: placeholder line \"const CACHE_VERSION = '...';\" not found");
+  }
+  const version = await cacheVersion(sw, precachePaths(sw));
+  await fs.writeFile(swPath, sw.replace(SW_CACHE_VERSION_RE, `const CACHE_VERSION = '${version}';`));
+  console.log(`Rewrote service worker precache paths; CACHE_VERSION=${version}`);
 }
 
 // Fail the build if any HTML/SW reference points at a CSS/JS asset that was not
@@ -307,7 +295,6 @@ try {
   await optimizeImages();
   await copyOtherAssets();
   await copyRootFiles();
-  await stampSitemap();
   await stampServiceWorker();
   await verifyAssetRefs();
   console.log('Build process completed successfully!');

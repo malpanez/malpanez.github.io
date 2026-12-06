@@ -1,0 +1,64 @@
+---
+# The lint contract: a local commit and the CI lint job run these same hooks.
+# Revs are commit SHAs with the tag as a comment; Renovate's pre-commit manager bumps both.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: d4df4cec471ce155946474590d7b95920f623ccb  # frozen: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: 06a39750ec31860bb44f2acf67182c40016cd1e7  # frozen: v1.32.0
+    hooks:
+      - id: zizmor
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      # Scans the staged changes only, so it finds nothing under --all-files.
+      - id: gitleaks
+      # CI runs this one (--hook-stage manual) over the whole history of the checkout.
+      - id: gitleaks
+        alias: gitleaks-history
+        name: Detect hardcoded secrets (git history)
+        entry: gitleaks git --redact --verbose
+        stages: [manual]
+
+  - repo: local
+    hooks:
+      # Versions come from package-lock.json: run `npm ci` before pre-commit.
+      - id: html-validate
+        name: html-validate
+        entry: npm run --silent lint:html
+        language: system
+        files: (\.html$|^\.htmlvalidate|^package(-lock)?\.json$)
+        pass_filenames: false
+
+      - id: stylelint
+        name: stylelint
+        entry: npm run --silent lint:css
+        language: system
+        files: (^assets/css/.*\.css$|^\.stylelint|^package(-lock)?\.json$)
+        pass_filenames: false
+
+      - id: eslint
+        name: eslint
+        entry: npm run --silent lint:js
+        language: system
+        files: (\.[cm]?js$|^package(-lock)?\.json$)
+        pass_filenames: false
