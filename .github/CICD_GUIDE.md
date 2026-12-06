@@ -68,7 +68,7 @@ Run it locally (never `autorun`, which uploads):
 
 ```bash
 npm run build
-node scripts/serve-csp.mjs 8080 dist &
+node scripts/serve-csp.mjs 8080 &
 CHROME_PATH=/usr/bin/google-chrome npx @lhci/cli@0.15.1 collect --config=.github/lighthouserc.json
 npx @lhci/cli@0.15.1 assert --config=.github/lighthouserc.json
 ```

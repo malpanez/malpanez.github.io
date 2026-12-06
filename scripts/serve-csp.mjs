@@ -1,17 +1,20 @@
 // Static server for dist/ that sends the production security headers, so Lighthouse
 // in CI sees the same CSP violations a visitor's browser would.
-// Usage: node scripts/serve-csp.mjs [port] [root]   (PORT env also works; default 8080, dist)
+// Usage: node scripts/serve-csp.mjs [port]   (PORT env also works; default 8080)
+//
+// dist/ is indexed once at startup and requests are looked up in that index, so no
+// filesystem path is ever built from a request URL (no traversal to guard against).
 import { createServer } from 'node:http';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CSP_FILE = path.join(SCRIPT_DIR, '..', '.github', 'csp.txt');
+const DIST_DIR = path.join(SCRIPT_DIR, '..', 'dist');
 
 const PORT = Number.parseInt(process.argv[2] ?? process.env.PORT ?? '8080', 10);
-const ROOT_ARG = process.argv[3] ?? 'dist';
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -46,38 +49,25 @@ const SECURITY_HEADERS = {
     'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=()',
 };
 
-function isInside(root, candidate) {
-  return candidate === root || candidate.startsWith(root + path.sep);
-}
-
-async function statOrNull(file) {
-  try {
-    return await stat(file);
-  } catch {
-    return null;
+// Maps every URL GitHub Pages would answer to the file it serves: a directory serves its
+// index.html, and an extensionless path falls back to <path>.html.
+async function buildRoutes(root) {
+  const routes = new Map();
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const url = `/${path.relative(root, file).split(path.sep).join('/')}`;
+    routes.set(url, file);
+    if (entry.name === 'index.html') {
+      const dir = url.slice(0, -'index.html'.length);
+      routes.set(dir, file);
+      if (dir !== '/') routes.set(dir.slice(0, -1), file);
+    } else if (url.endsWith('.html')) {
+      routes.set(url.slice(0, -'.html'.length), file);
+    }
   }
-}
-
-// Mirrors GitHub Pages: a directory serves its index.html, an extensionless path falls back to .html.
-async function resolveFile(root, urlPath) {
-  const candidate = path.resolve(root, `.${urlPath}`);
-  if (!isInside(root, candidate)) return null;
-
-  const info = await statOrNull(candidate);
-  let file = null;
-  if (info?.isFile()) {
-    file = candidate;
-  } else if (info?.isDirectory()) {
-    const index = path.join(candidate, 'index.html');
-    if ((await statOrNull(index))?.isFile()) file = index;
-  } else if (path.extname(candidate) === '') {
-    const html = `${candidate}.html`;
-    if ((await statOrNull(html))?.isFile()) file = html;
-  }
-  if (file === null) return null;
-
-  const real = await realpath(file);
-  return isInside(root, real) ? real : null;
+  return routes;
 }
 
 function send(res, status, headers, body) {
@@ -85,9 +75,13 @@ function send(res, status, headers, body) {
   res.end(body);
 }
 
-async function handle(root, req, res) {
+function sendText(res, status, text, extra = {}) {
+  send(res, status, { 'Content-Type': 'text/plain; charset=utf-8', ...extra }, `${text}\n`);
+}
+
+async function handle(routes, req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    send(res, 405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' }, 'Method Not Allowed\n');
+    sendText(res, 405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     return;
   }
 
@@ -95,17 +89,13 @@ async function handle(root, req, res) {
   try {
     urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
   } catch {
-    send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Bad Request\n');
-    return;
-  }
-  if (urlPath.includes('\0')) {
-    send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Bad Request\n');
+    sendText(res, 400, 'Bad Request');
     return;
   }
 
-  const file = await resolveFile(root, urlPath);
-  if (file === null) {
-    send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Not Found\n');
+  const file = routes.get(urlPath);
+  if (file === undefined) {
+    sendText(res, 404, 'Not Found');
     return;
   }
 
@@ -114,26 +104,21 @@ async function handle(root, req, res) {
   send(res, 200, { 'Content-Type': type, 'Content-Length': body.length }, req.method === 'HEAD' ? undefined : body);
 }
 
-async function main() {
-  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-    throw new Error(`invalid port: ${process.argv[2] ?? process.env.PORT}`);
-  }
-  const root = await realpath(path.resolve(ROOT_ARG));
-  if (!(await stat(root)).isDirectory()) throw new Error(`${root} is not a directory`);
-
-  const server = createServer((req, res) => {
-    handle(root, req, res).catch((err) => {
-      console.error(`${req.method} ${req.url}: ${err.message}`);
-      if (!res.headersSent) send(res, 500, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Internal Server Error\n');
-      else res.destroy();
-    });
-  });
-  server.listen(PORT, '127.0.0.1', () => {
-    console.log(`Serving ${root} at http://localhost:${PORT}/ with the production CSP`);
-  });
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  console.error('invalid port: expected an integer between 1 and 65535');
+  process.exit(1);
 }
 
-main().catch((err) => {
-  console.error(err.message);
-  process.exitCode = 1;
+const routes = await buildRoutes(DIST_DIR);
+
+const server = createServer((req, res) => {
+  handle(routes, req, res).catch((err) => {
+    console.error(`request failed: ${err.code ?? err.name}`);
+    if (res.headersSent) res.destroy();
+    else sendText(res, 500, 'Internal Server Error');
+  });
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Serving ${DIST_DIR} (${routes.size} routes) at http://localhost:${PORT}/ with the production CSP`);
 });

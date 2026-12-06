@@ -27,7 +27,7 @@ const STATIC_ASSETS = [
 
 // The build content-hashes CSS/JS filenames, so a cached /assets/ copy never goes
 // stale: a changed file gets a new URL. They are cache-first like fonts and images.
-const CACHE_FIRST_EXTENSIONS = ['css', 'js', 'woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'];
+const CACHE_FIRST_EXTENSIONS = new Set(['css', 'js', 'woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico']);
 
 /**
  * Install Event - Cache static assets.
@@ -84,7 +84,7 @@ globalThis.addEventListener('fetch', (event) => {
     // Only the build's own assets are content-hashed; anything else (e.g. scripts
     // Cloudflare injects under /cdn-cgi/) must not be frozen by cache-first.
     const fileExtension = url.pathname.split('.').pop();
-    if (url.pathname.startsWith('/assets/') && CACHE_FIRST_EXTENSIONS.includes(fileExtension)) {
+    if (url.pathname.startsWith('/assets/') && CACHE_FIRST_EXTENSIONS.has(fileExtension)) {
         event.respondWith(cacheFirstStrategy(event));
     }
     // Everything else falls through to the network with no SW involvement.

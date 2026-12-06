@@ -170,7 +170,7 @@ jobs:
       - name: Start local server
         run: |
           set -euo pipefail
-          node scripts/serve-csp.mjs 8080 dist > "${RUNNER_TEMP}/serve-csp.log" 2>&1 &
+          node scripts/serve-csp.mjs 8080 > "${RUNNER_TEMP}/serve-csp.log" 2>&1 &
           if ! curl -sf --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/ -o /dev/null; then
             cat "${RUNNER_TEMP}/serve-csp.log"
             echo "::error::Server failed to start"
