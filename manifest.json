@@ -5,7 +5,10 @@
   "start_url": "/",
   "id": "/",
   "scope": "/",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "display": "standalone",
   "background_color": "#0e1113",
   "theme_color": "#0e1113",
@@ -21,48 +24,38 @@
       "src": "/assets/icons/icon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/assets/icons/icon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "categories": ["development", "education", "productivity"],
+  "categories": [
+    "development",
+    "education",
+    "productivity"
+  ],
   "shortcuts": [
     {
       "name": "Projects",
       "short_name": "Projects",
       "description": "View open source projects",
       "url": "/#projects",
-      "icons": [
-        {
-          "src": "/assets/icons/icon-192x192.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Blog",
-      "short_name": "Blog",
-      "description": "Read tutorials and guides",
-      "url": "https://blog.homelabforge.dev",
-      "icons": [
-        {
-          "src": "/assets/icons/icon-192x192.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Contact",
-      "short_name": "Contact",
-      "description": "Get in touch",
-      "url": "mailto:miguel@homelabforge.dev",
       "icons": [
         {
           "src": "/assets/icons/icon-192x192.png",

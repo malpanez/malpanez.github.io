@@ -8,7 +8,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import postcss from 'postcss';
 import autoprefixer from 'autoprefixer';
-import sharp from 'sharp';
 
 const DIST_DIR = 'dist';
 
@@ -59,13 +58,6 @@ const ESBUILD_OPTIONS = {
 const SW_CACHE_VERSION_RE = /^const CACHE_VERSION = '[^'\n]*';$/m;
 const SW_STATIC_ASSETS_RE = /const STATIC_ASSETS = \[([^\]]*)\]/;
 
-// Glob patterns for raster sources that get re-encoded (optimized + WebP sibling).
-const RASTER_GLOBS = [
-  'assets/img/**/*.{jpg,jpeg,png}',
-  'assets/books/**/*.{jpg,jpeg,png}',
-];
-const SVG_GLOBS = ['assets/img/**/*.svg', 'assets/books/**/*.svg'];
-
 const ROOT_FILES = [
   'sw.js',
   'CNAME',
@@ -78,7 +70,7 @@ const ROOT_FILES = [
   '.well-known',
 ];
 
-const ASSET_FOLDERS = ['assets/icons', 'assets/fonts']; // books and img are handled by optimizeImages
+const ASSET_FOLDERS = ['assets/icons', 'assets/fonts'];
 
 async function cleanDist() {
   console.log(`Cleaning ${DIST_DIR} directory...`);
@@ -167,38 +159,6 @@ async function bundleAndMinifyJs() {
       throw error;
     }
   }
-}
-
-// Re-encode every raster (jpg/png) with sharp into an optimized same-format file
-// plus a WebP sibling, preserving the source path under dist/. SVGs are copied
-// through unchanged (sharp rasterizes rather than minifies SVG).
-async function optimizeImages() {
-  console.log('Optimizing images and generating WebP...');
-  const rasters = await glob(RASTER_GLOBS, { ignore: [`${DIST_DIR}/**`] });
-  for (const file of rasters) {
-    const destPath = path.join(DIST_DIR, file);
-    await fs.ensureDir(path.dirname(destPath));
-
-    const pipeline = sharp(await fs.readFile(file));
-    const isPng = path.extname(file).toLowerCase() === '.png';
-    const optimized = isPng
-      ? await pipeline.clone().png({ compressionLevel: 9, palette: true, quality: 80 }).toBuffer()
-      : await pipeline.clone().jpeg({ quality: 80, mozjpeg: true }).toBuffer();
-    await fs.writeFile(destPath, optimized);
-
-    const webpDest = destPath.replace(/\.(jpe?g|png)$/i, '.webp');
-    await fs.writeFile(webpDest, await pipeline.clone().webp({ quality: 80 }).toBuffer());
-    console.log(`Optimized ${file} (+ WebP)`);
-  }
-
-  const svgs = await glob(SVG_GLOBS, { ignore: [`${DIST_DIR}/**`] });
-  for (const file of svgs) {
-    const destPath = path.join(DIST_DIR, file);
-    await fs.ensureDir(path.dirname(destPath));
-    await fs.copy(file, destPath);
-    console.log(`Copied ${file} (SVG, not re-encoded)`);
-  }
-  console.log('Successfully optimized images.');
 }
 
 async function copyOtherAssets() {
@@ -292,7 +252,6 @@ try {
   await processCssFiles();
   await bundleAndMinifyJs();
   await minifyHtmlFiles();
-  await optimizeImages();
   await copyOtherAssets();
   await copyRootFiles();
   await stampServiceWorker();

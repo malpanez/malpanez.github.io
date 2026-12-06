@@ -153,15 +153,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Only runs scripts/serve-csp.mjs, which uses Node built-ins: no npm ci.
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: '.node-version'
-          cache: 'npm'
-
-      # Only for http-server, at the version package-lock.json pins.
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
 
       - name: Download site artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -169,10 +165,33 @@ jobs:
           name: site
           path: dist
 
+      # Serves dist/ with the production CSP from .github/csp.txt, so a CSP violation
+      # shows up in errors-in-console and inspector-issues and fails the assertions.
       - name: Start local server
         run: |
-          npm run start:dist > /dev/null 2>&1 &
-          curl -sf --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080 -o /dev/null || (echo "Server failed to start" && exit 1)
+          set -euo pipefail
+          node scripts/serve-csp.mjs 8080 > "${RUNNER_TEMP}/serve-csp.log" 2>&1 &
+          if ! curl -sf --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/ -o /dev/null; then
+            cat "${RUNNER_TEMP}/serve-csp.log"
+            echo "::error::Server failed to start"
+            exit 1
+          fi
+          curl -sfI http://localhost:8080/ | grep -i '^content-security-policy:'
+
+      # Report-only: csp.txt can lead the Cloudflare ruleset while a terraform change is pending.
+      - name: Compare .github/csp.txt with the live CSP
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          EXPECTED="$(tr -d '\r\n' < .github/csp.txt)"
+          LIVE="$(curl -sfI --max-time 20 https://homelabforge.dev/ | awk 'tolower($1) == "content-security-policy:" { sub(/^[^:]*:[ ]*/, ""); print }' | tr -d '\r\n' || true)"
+          if [ -z "${LIVE}" ]; then
+            echo "::warning::Could not read the live Content-Security-Policy header from https://homelabforge.dev"
+          elif [ "${EXPECTED}" != "${LIVE}" ]; then
+            echo "::warning::.github/csp.txt differs from the live CSP (homelabforge-terraform rulesets.tf). Live: ${LIVE}"
+          else
+            echo ".github/csp.txt matches the live CSP"
+          fi
 
       - name: Run Lighthouse CI
         uses: treosh/lighthouse-ci-action@3e7e23fb74242897f95c0ba9cabad3d0227b9b18 # 12.6.2

@@ -1,4 +1,4 @@
-/* global Headers */
+/* global Headers, Request */
 /**
  * HomelabForge Service Worker
  * Optimized for performance and offline capabilities
@@ -25,13 +25,9 @@ const STATIC_ASSETS = [
     '/manifest.json'
 ];
 
-// Cache strategies by file extension.
-// The build content-hashes CSS/JS filenames, so a cached copy never goes stale:
-// a changed file gets a new URL. They are cache-first like fonts and images.
-const CACHE_STRATEGIES = {
-    cacheFirst: ['css', 'js', 'woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'],
-    networkFirst: ['html']
-};
+// The build content-hashes CSS/JS filenames, so a cached /assets/ copy never goes
+// stale: a changed file gets a new URL. They are cache-first like fonts and images.
+const CACHE_FIRST_EXTENSIONS = new Set(['css', 'js', 'woff2', 'woff', 'ttf', 'eot', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico']);
 
 /**
  * Install Event - Cache static assets.
@@ -39,13 +35,12 @@ const CACHE_STRATEGIES = {
  * retries on the next navigation instead of activating with an empty cache.
  */
 globalThis.addEventListener('install', (event) => {
-    console.log('[SW] Installing service worker...');
-
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then((cache) => {
-                console.log('[SW] Caching static assets');
-                return cache.addAll(STATIC_ASSETS);
+                // cache: 'reload' bypasses the browser HTTP cache, so a new worker
+                // never precaches an old "/" that points at previous hashed assets.
+                return cache.addAll(STATIC_ASSETS.map((url) => new Request(url, { cache: 'reload' })));
             })
             .then(() => globalThis.skipWaiting()) // Activate immediately
     );
@@ -55,18 +50,13 @@ globalThis.addEventListener('install', (event) => {
  * Activate Event - Clean up old caches
  */
 globalThis.addEventListener('activate', (event) => {
-    console.log('[SW] Activating service worker...');
-
     event.waitUntil(
         caches.keys()
             .then((cacheNames) => {
                 return Promise.all(
                     cacheNames
                         .filter((name) => name.startsWith('homelabforge-') && name !== CACHE_NAME)
-                        .map((name) => {
-                            console.log('[SW] Deleting old cache:', name);
-                            return caches.delete(name);
-                        })
+                        .map((name) => caches.delete(name))
                 );
             })
             .then(() => globalThis.clients.claim()) // Take control immediately
@@ -86,21 +76,16 @@ globalThis.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Navigations (e.g. "/", "/books/advanced-pam-course") have no file extension;
-    // route them by request mode so the offline fallback actually works.
     if (request.mode === 'navigate') {
-        event.respondWith(networkFirstStrategy(event));
+        event.respondWith(navigationStrategy(event));
         return;
     }
 
-    const fileExtension = url.pathname.split('.').pop();
-
     // Only the build's own assets are content-hashed; anything else (e.g. scripts
     // Cloudflare injects under /cdn-cgi/) must not be frozen by cache-first.
-    if (url.pathname.startsWith('/assets/') && CACHE_STRATEGIES.cacheFirst.includes(fileExtension)) {
+    const fileExtension = url.pathname.split('.').pop();
+    if (url.pathname.startsWith('/assets/') && CACHE_FIRST_EXTENSIONS.has(fileExtension)) {
         event.respondWith(cacheFirstStrategy(event));
-    } else if (CACHE_STRATEGIES.networkFirst.includes(fileExtension)) {
-        event.respondWith(networkFirstStrategy(event));
     }
     // Everything else falls through to the network with no SW involvement.
 });
@@ -143,23 +128,22 @@ async function cacheFirstStrategy(event) {
 }
 
 /**
- * Network First Strategy - Try network, fallback to cache, then offline page.
- * Best for: HTML documents and navigations.
+ * Navigation strategy - network first, then the cached page ignoring the query
+ * string, then the offline page. Responses for URLs with a query string are not
+ * stored, so tracking parameters cannot fill the cache with copies of one page.
  */
-async function networkFirstStrategy(event) {
+async function navigationStrategy(event) {
     const { request } = event;
     const cache = await caches.open(CACHE_NAME);
 
     try {
         const response = await fetch(request);
-        if (response?.status === 200) {
+        if (response?.status === 200 && new URL(request.url).search === '') {
             storeInCache(event, cache, response);
         }
         return response;
     } catch {
-        console.log('[SW] Network failed, serving from cache:', request.url);
-
-        const cached = await cache.match(request);
+        const cached = await cache.match(request, { ignoreSearch: true });
         if (cached) {
             return cached;
         }
@@ -179,34 +163,3 @@ function offlineResponse(contentType) {
         headers: new Headers({ 'Content-Type': contentType })
     });
 }
-
-/**
- * Message Handler - allow the page to trigger an immediate SW update.
- */
-globalThis.addEventListener('message', (event) => {
-    const verifyMessageOrigin = async () => {
-        if (event.origin) {
-            return event.origin === globalThis.location.origin;
-        }
-
-        if (event.source?.id) {
-            const client = await clients.get(event.source.id);
-            if (!client?.url) {
-                return false;
-            }
-            return new URL(client.url).origin === globalThis.location.origin;
-        }
-
-        return false;
-    };
-
-    event.waitUntil((async () => {
-        if (!(await verifyMessageOrigin())) {
-            return;
-        }
-
-        if (event.data?.type === 'SKIP_WAITING') {
-            globalThis.skipWaiting();
-        }
-    })());
-});

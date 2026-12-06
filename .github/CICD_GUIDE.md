@@ -24,14 +24,15 @@ dependency-review (pull requests only)
 - `build` (ubuntu-slim): `npm run build`; checks that `dist/robots.txt` exists and `dist/sitemap.xml` is
   well-formed XML; uploads `dist/` as the `site` artifact.
 - `links` (ubuntu-slim): lychee on the `site` artifact and the Markdown files; a broken link fails the job.
-- `lighthouse` (ubuntu-latest): serves the `site` artifact with `http-server` and runs Lighthouse CI
-  against `.github/lighthouserc.json`.
+- `lighthouse` (ubuntu-latest): serves the `site` artifact with `scripts/serve-csp.mjs` (production CSP and
+  security headers) and runs Lighthouse CI against `.github/lighthouserc.json`. On a push to `main` it also
+  compares `.github/csp.txt` with the live header and warns on a mismatch.
 - `security-scan` (ubuntu-latest): Grype on the checkout; fails on high or critical, SARIF goes to the
   Security tab.
 - `spell-check` (ubuntu-latest, Docker action): rojopolis spellcheck with `.github/spellcheck-config.yml`.
 - `dependency-review` (ubuntu-slim, PRs only): fails a PR that adds a dependency with a high or critical
   advisory. Not a deploy dependency.
-- `deploy` (ubuntu-slim, push to `main` only): needs every job above except `dependency-review`; uploads
+- `deploy` (ubuntu-latest, push to `main` only): needs every job above except `dependency-review`; uploads
   the tested `site` artifact to GitHub Pages, deploys, purges Cloudflare.
 
 The deploy never rebuilds: GitHub Pages receives the same `dist/` that `links` and `lighthouse` tested.
@@ -67,12 +68,28 @@ Run it locally (never `autorun`, which uploads):
 
 ```bash
 npm run build
-npm run start:dist &
+node scripts/serve-csp.mjs 8080 &
 CHROME_PATH=/usr/bin/google-chrome npx @lhci/cli@0.15.1 collect --config=.github/lighthouserc.json
 npx @lhci/cli@0.15.1 assert --config=.github/lighthouserc.json
 ```
 
-The production CSP comes from Cloudflare, not from the site; the local server sends none.
+## Content Security Policy
+
+The production CSP is set by Cloudflare (`homelabforge-terraform/rulesets.tf`), not by the site, and it
+allows no inline `<script>`. `.github/csp.txt` holds the same policy on one line and **must match the
+`Content-Security-Policy` value in `rulesets.tf`**: change both together.
+
+- `scripts/serve-csp.mjs` (Node built-ins only) serves `dist/` with that CSP plus the other headers
+  Cloudflare sends (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`;
+  not HSTS). `npm run start:dist` (http-server) sends no CSP: do not use it to test the CSP.
+- `errors-in-console` and `inspector-issues` are error assertions (`maxLength` 0, pessimistic over runs), so
+  a CSP violation fails the job.
+- Lighthouse blocks `https://api.github.com/*` (`blockedUrlPatterns`) so the "Last push" widget's
+  unauthenticated API call cannot hit a rate limit and log a network error. Chrome checks the CSP before
+  the request is blocked, so a `connect-src` without `api.github.com` still fails the assertions; the
+  blocked request itself is ignored by `errors-in-console` (`ERR_BLOCKED_BY_CLIENT.Inspector`).
+- On a push to `main`, the lighthouse job warns (never fails) when `csp.txt` differs from the live header,
+  because the Cloudflare change is applied separately.
 
 ## Deploy
 
