@@ -109,6 +109,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Uploaded here, not in the deploy job: a re-run of a failed deploy would upload a
+      # second "github-pages" artifact to the same run, and deploy-pages refuses a run with
+      # two ("Multiple artifacts named github-pages", run 47704290526 attempt 2).
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ./dist
+          include-hidden-files: true
+          retention-days: 7
+
   links:
     name: Check Links
     runs-on: ubuntu-slim
@@ -295,9 +306,10 @@ jobs:
   # Deploys the artifact the checks above tested; nothing is rebuilt here.
   deploy:
     name: Deploy to GitHub Pages
-    # ubuntu-latest, not ubuntu-slim: on slim, Pages accepted the deployment and then
-    # failed it ("Deployment failed, try again later") three times with a valid artifact
-    # (run 47588710935, 2026-12-06); the last good deploy (2026-10-28) ran on ubuntu-latest.
+    # Pages has failed deployments with "Deployment failed, try again later" and a valid
+    # artifact on ubuntu-slim (run 47588710935) and on ubuntu-latest (run 47704290526),
+    # so the runner is not the cause. Recover by re-running this job alone ("Re-run
+    # failed jobs"): re-running build as well uploads a second github-pages artifact.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [lint, build, links, lighthouse, security-scan, spell-check]
@@ -310,20 +322,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Download site artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: site
-          path: dist
-
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ./dist
-          include-hidden-files: true
 
       - name: Deploy to GitHub Pages
         id: deployment
